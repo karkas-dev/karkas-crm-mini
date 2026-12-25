@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Karkas CRM Mini — Kanban & Заявки</title>
+  <style>
+    :root {
+      --bg: #0b0d12; --card: #12161f; --border: rgba(255,255,255,0.09);
+      --text: #f4f6fb; --muted: #98a2b3; --accent: #ff7a2f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 24px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    h1 { font-size: 22px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, select, button {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 13px;
+    }
+    button.primary { background: var(--accent); color: #111; border: none; font-weight: 700; cursor: pointer; }
+    .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .col { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; min-height: 300px; }
+    .col h2 { font-size: 14px; color: var(--muted); margin-bottom: 12px; display: flex; justify-content: space-between; }
+    .deal {
+      background: #0d1118; border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; margin-bottom: 10px;
+    }
+    .deal h3 { font-size: 14px; margin-bottom: 4px; }
+    .meta { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    .deal-actions { display: flex; gap: 6px; }
+    .deal-actions button { padding: 4px 8px; font-size: 11px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>⚙️ Karkas CRM Mini</h1>
+      <div style="font-size:13px;color:var(--muted)" id="summary"></div>
+    </div>
+    <div class="controls">
+      <input id="search" placeholder="Поиск по клиенту..." />
+      <input id="newTitle" placeholder="Новая заявка..." />
+      <input id="newBudget" type="number" placeholder="Бюджет ₽" style="width:120px" />
+      <button class="primary" id="addBtn">+ Добавить</button>
+      <button id="exportBtn">Экспорт CSV</button>
+    </div>
+  </header>
+  <div class="board" id="board"></div>
+
+  <script>
+    const STATUSES = [
+      { id: "new", label: "Новые" },
+      { id: "work", label: "В работе" },
+      { id: "review", label: "На показе" },
+      { id: "done", label: "Готово" }
+    ];
+    let deals = JSON.parse(localStorage.getItem("karkas_crm") || "null") || [
+      { id: 1, title: "Лендинг для студии", budget: 45000, status: "new" },
+      { id: 2, title: "Telegram-бот заявок", budget: 30000, status: "work" },
+      { id: 3, title: "AI-ассистент RAG", budget: 65000, status: "review" },
+      { id: 4, title: "FastAPI сервис", budget: 80000, status: "done" }
+    ];
+    const save = () => localStorage.setItem("karkas_crm", JSON.stringify(deals));
+
+    function render() {
+      const q = document.getElementById("search").value.toLowerCase();
+      const filtered = deals.filter(d => d.title.toLowerCase().includes(q));
+      const total = filtered.reduce((s, d) => s + Number(d.budget || 0), 0);
+      document.getElementById("summary").textContent = `Сделок: ${filtered.length} · Сумма: ${total.toLocaleString("ru-RU")} ₽`;
+
+      document.getElementById("board").innerHTML = STATUSES.map(st => {
+        const items = filtered.filter(d => d.status === st.id);
+        return `<div class="col"><h2>${st.label} <span>${items.length}</span></h2>${
+          items.map(d => {
+            const idx = STATUSES.findIndex(x => x.id === d.status);
+            return `<div class="deal">
+              <h3>${d.title}</h3>
+              <div class="meta">${Number(d.budget).toLocaleString("ru-RU")} ₽</div>
+              <div class="deal-actions">
+                ${idx > 0 ? `<button onclick="move(${d.id}, '${STATUSES[idx-1].id}')">←</button>` : ""}
+                ${idx < STATUSES.length-1 ? `<button onclick="move(${d.id}, '${STATUSES[idx+1].id}')">→</button>` : ""}
+                <button onclick="remove(${d.id})">✕</button>
+              </div>
+            </div>`;
+          }).join("")
+        }</div>`;
+      }).join("");
+    }
+
+    window.move = (id, status) => {
+      deals = deals.map(d => d.id === id ? { ...d, status } : d);
+      save(); render();
+    };
+    window.remove = (id) => {
+      deals = deals.filter(d => d.id !== id);
+      save(); render();
+    };
+    document.getElementById("addBtn").onclick = () => {
+      const title = document.getElementById("newTitle").value.trim();
+      const budget = Number(document.getElementById("newBudget").value || 0);
+      if (!title) return;
+      deals.unshift({ id: Date.now(), title, budget, status: "new" });
+      document.getElementById("newTitle").value = "";
+      document.getElementById("newBudget").value = "";
+      save(); render();
+    };
+    document.getElementById("search").oninput = render;
+    document.getElementById("exportBtn").onclick = () => {
+      const csv = ["id,title,budget,status", ...deals.map(d => `${d.id},"${d.title}",${d.budget},${d.status}`)].join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = "deals.csv";
+      a.click();
+    };
+    render();
+  </script>
+</body>
+</html>
